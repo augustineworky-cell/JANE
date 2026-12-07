@@ -10,9 +10,9 @@ export default function Body({ month, days, onPick }) {
   const maxK = Math.max(1, ...dietDays.map((d) => kcalOf(days[d])));
   return (
     <>
+      <section className="hero"><div className="lbl">Avg kcal · {monthLabel(month)}</div><div className="big serif"><Num v={Math.round(avg(kcalOf))} /></div><span className="chip">{dietDays.length} logged days · {Math.round(avg(proteinOf))}g protein avg</span></section>
       <div className="stats">
         <div className="st"><div className="muted">Gym days · {monthLabel(month)}</div><div className="n serif"><Num v={gymDays.length} /></div><div className="muted tiny">sessions logged</div></div>
-        <div className="st"><div className="muted">Avg kcal</div><div className="n serif"><Num v={Math.round(avg(kcalOf))} /></div><div className="muted tiny">on {dietDays.length} logged days</div></div>
         <div className="st"><div className="muted">Avg protein</div><div className="n serif"><Num v={`${Math.round(avg(proteinOf))}g`} /></div><div className="muted tiny">per logged day</div></div>
       </div>
       <section className="blk card">

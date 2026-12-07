@@ -181,7 +181,7 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
 
   return (
     <>
-      <div className="row month-h wrap">
+      <section className="hero"><div className="row month-h wrap">
         <button className="pill" onClick={() => shift(-1)} aria-label="Previous cycle">‹</button>
         <b key={cycle} className="month-name">{cycleLabel(cycle)}</b>
         <button className="pill" onClick={() => shift(1)} disabled={cycle >= shiftCycle(curCycle, 1)} aria-label="Next cycle">›</button>
@@ -203,18 +203,12 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
       </div>
 
       {err && <p className="err">{err}</p>}
+      <div className="lbl">Cash in hand</div>
+      <div className="big serif"><Num v={rs(cashInHand)} /></div>
+      <span className="chip">{daysLeft > 0 ? `${daysLeft} of ${totalDays} days left${perDayLeft > 0 ? ` · ${rs(perDayLeft)}/day` : ''}` : 'cycle ended'}</span>
+      </section>
 
       <div className="stats">
-        <div className="st">
-          <div className="muted">Cash in hand</div>
-          <div className="n serif"><Num v={rs(cashInHand)} /></div>
-          <div className="muted tiny">physical cash, calculated</div>
-        </div>
-        <div className="st">
-          <div className="muted">Days left</div>
-          <div className="n serif"><Num v={daysLeft} /></div>
-          <div className="muted tiny">{daysLeft > 0 ? (perDayLeft > 0 ? `${rs(perDayLeft)}/day left` : `of ${totalDays} · ends ${dayLabel(end)}`) : 'cycle ended'}</div>
-        </div>
         <div className="st">
           <div className="muted">Spent vs planned</div>
           <div className="n serif"><Num v={rs(totalSpent)} /></div>
@@ -264,7 +258,7 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
               </div>
               {(r.planned > 0 || r.actual > 0) && (
                 <div className="track" style={{ marginTop: 6 }}>
-                  <i style={{ width: `${pct}%`, '--i': i, background: over ? '#c0392b' : r.kind === 'save' ? 'var(--gr-t)' : '#111' }} />
+                  <i style={{ width: `${pct}%`, '--i': i, background: over ? '#c0392b' : r.kind === 'save' ? 'var(--gr-t)' : 'var(--or)' }} />
                 </div>
               )}
             </div>

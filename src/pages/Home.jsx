@@ -23,8 +23,9 @@ export default function Home({ month, days, refs, selected, onPick, budget, shif
   ];
   return (
     <>
+      <section className="hero"><div className="lbl">{stats[0][0]}</div><div className="big serif"><Num v={stats[0][1]} /></div><span className="chip">{stats[0][2]}</span></section>
       <div className="stats">
-        {stats.map(([l, v, s]) => <div key={l} className="st"><div className="muted">{l}</div><div className="n serif"><Num v={v} /></div><div className="muted tiny">{s}</div></div>)}
+        {stats.slice(1).map(([l, v, s]) => <div key={l} className="st"><div className="muted">{l}</div><div className="n serif"><Num v={v} /></div><div className="muted tiny">{s}</div></div>)}
       </div>
       <div className="row month-h">
         <button className="pill" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
