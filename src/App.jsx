@@ -32,7 +32,7 @@ export default function App() {
 }
 
 function Jane({ user }) {
-  const wide = useWide();
+  const wide = false; // always the phone layout, on PC too (the frame is in theme-orange.css)
   const [tab, setTab] = useState('home');
   const [month, setMonth] = useState(today().slice(0, 7));
   const [refs, setRefs] = useState(null);

@@ -52,3 +52,19 @@ input.num { border: 1px solid var(--line); border-radius: 9px; padding: 4px 6px;
 .logo, .btn.dark { background: linear-gradient(145deg, var(--or-2), var(--or)); color: #fff; }
 .login-card input:focus { border-color: var(--or); box-shadow: 0 0 0 4px rgba(238,90,20,.12); }
 .app.wide .main { gap: 24px; }
+
+/* ───────── phone frame: on a PC the whole app shows as a phone in the middle of the screen ───────── */
+@media (min-width: 560px) {
+  html, body { height: 100%; }
+  body { background: radial-gradient(900px 600px at 18% 0%, rgba(238,90,20,.30), transparent 60%), radial-gradient(700px 520px at 92% 100%, rgba(255,138,42,.18), transparent 60%), #130d0a; }
+  .app, .login, .boot { width: 430px; max-width: 100%; height: calc(100vh - 32px); max-height: 920px; min-height: 0; margin: 16px auto; position: relative;
+    border-radius: 46px; border: 10px solid #0a0706; background: var(--bg); overflow-x: hidden; overflow-y: auto; scrollbar-width: none;
+    box-shadow: 0 0 0 2px #2b211b, 0 50px 90px -20px rgba(0,0,0,.75); }
+  .app::-webkit-scrollbar, .login::-webkit-scrollbar { display: none; }
+  .app { display: flex; flex-direction: column; padding-bottom: 12px; }
+  .main { flex: 1 0 auto; }
+  .bottom { position: sticky; left: auto; right: auto; bottom: 8px; margin-top: 18px; flex: none; }
+  .toast { bottom: 56px; }
+  .sheet-back { padding-bottom: 16px; }
+  .sheet { width: min(430px, 100%); border-radius: 30px; }
+}
