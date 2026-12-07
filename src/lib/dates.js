@@ -15,3 +15,20 @@ export const weekday = (s) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][
 export const istDay = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 export const istTime = (ts) => new Date(ts).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
 export const rs = (n) => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
+
+/** Salary cycle: 10th of a month to 9th of the next (e.g. 10 Dec to 9 Jan). */
+export const CYCLE_DAY = 10;
+export const cycleStartOf = (s = today()) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return d >= CYCLE_DAY ? `${y}-${pad(m)}-${pad(CYCLE_DAY)}` : iso(new Date(y, m - 2, CYCLE_DAY));
+};
+export const shiftCycle = (s, n) => {
+  const [y, m] = s.split('-').map(Number);
+  return iso(new Date(y, m - 1 + n, CYCLE_DAY));
+};
+export const cycleEnd = (s) => addDays(shiftCycle(s, 1), -1);
+export const cycleLabel = (s) => {
+  const a = parse(s), b = parse(cycleEnd(s));
+  const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return `${fmt(a)} – ${fmt(b)} ${b.getFullYear()}`;
+};

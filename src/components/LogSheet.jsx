@@ -51,6 +51,15 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
   }
   const edit = (i, f, v) => setCard((c) => ({ ...c, items: c.items.map((it, j) => (j === i ? { ...it, [f]: v } : it)) }));
   const drop = (i) => setCard((c) => ({ ...c, items: c.items.filter((_, j) => j !== i) }));
+  const cashId = refs.accts.find((a) => a.kind === 'cash')?.id;
+  const bankId = (() => { try { const l = localStorage.getItem('jane-upi-acct'); const f = refs.accts.find((a) => a.name === l && a.kind !== 'cash'); if (f) return f.id; } catch { /* ignore */ } return refs.accts.find((a) => a.kind !== 'cash')?.id; })();
+  const fromIdOf = (it) => { const v = acctIdOf(it.account_id, it.account); return v || String((/cash/i.test(it.payment_mode || '') ? cashId : bankId) ?? ''); };
+  const setType = (i, v) => setCard((c) => ({ ...c, items: c.items.map((it, j) => (j !== i ? it : { ...it, entry_type: v, account_id: Number(fromIdOf(it)) || null, category: v === 'expense' ? it.category : (refs.cats.find((x) => (v === 'income' ? /salary/i : /^transfer/i).test(x.name)) || {}).name || it.category })) }));
+  const acctIdOf = (idVal, nameVal) => {
+    if (idVal !== undefined && idVal !== null && idVal !== '') return String(idVal);
+    const found = nameVal ? refs.accts.find((a) => a.name.toLowerCase() === String(nameVal).toLowerCase()) : null;
+    return found ? String(found.id) : '';
+  };
 
   /* quick picks: meals from the routine plan, today's gym plan */
   const mealPicks = refs.routine.filter((r) => /breakfast|lunch|dinner|shake|snack/i.test(r.task)).map((r) => {
@@ -61,7 +70,13 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
   });
   const todaysPlan = refs.plan.filter((p) => p.weekday === weekday(date));
 
-  const tot = card ? card.items.reduce((s, it) => ({ kcal: s.kcal + (+it.kcal || 0), p: s.p + (+it.protein_g || 0), c: s.c + (+it.carbs_g || 0), f: s.f + (+it.fat_g || 0), amt: s.amt + (+it.amount || 0) }), { kcal: 0, p: 0, c: 0, f: 0, amt: 0 }) : null;
+  const tot = card ? card.items.reduce((s, it) => ({
+    kcal: s.kcal + (+it.kcal || 0),
+    p: s.p + (+it.protein_g || 0),
+    c: s.c + (+it.carbs_g || 0),
+    f: s.f + (+it.fat_g || 0),
+    amt: s.amt + (!it.entry_type || it.entry_type === 'expense' ? (+it.amount || 0) : 0),
+  }), { kcal: 0, p: 0, c: 0, f: 0, amt: 0 }) : null;
 
   return (
     <div className={`sheet-back ${sh.closing ? 'out' : ''}`} onClick={() => sh.close()}>
@@ -102,19 +117,50 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
             {['breakfast', 'lunch', 'snack', 'dinner'].map((m) => <button key={m} className={`pill sm ${card.meal === m ? 'on' : ''}`} onClick={() => setCard({ ...card, meal: m })}>{m}</button>)}
           </div>}
           {card.items.map((it, i) => (
-            <div key={i} className="it edit" style={{ '--i': i }}>
-              {kind === 'diet' && <><input value={[it.name, it.qty].filter(Boolean).join(' · ')} onChange={(e) => edit(i, 'name', e.target.value) || edit(i, 'qty', '')} />
-                <input className="num" inputMode="numeric" value={it.kcal ?? ''} onChange={(e) => edit(i, 'kcal', e.target.value)} /><span className="muted">kcal</span></>}
-              {kind === 'gym' && <><input value={it.exercise || ''} onChange={(e) => edit(i, 'exercise', e.target.value)} />
-                <input className="num" value={it.sets ?? ''} onChange={(e) => edit(i, 'sets', e.target.value)} /><span className="muted">×</span>
-                <input className="num" value={it.reps ?? ''} onChange={(e) => edit(i, 'reps', e.target.value)} />
-                <input className="num" value={it.weight_kg ?? ''} onChange={(e) => edit(i, 'weight_kg', e.target.value)} /><span className="muted">kg</span></>}
-              {kind === 'expense' && <><input value={it.description || ''} onChange={(e) => edit(i, 'description', e.target.value)} />
-                <select value={it.category || ''} onChange={(e) => edit(i, 'category', e.target.value)}>{refs.cats.map((c) => <option key={c.id}>{c.name}</option>)}</select>
-                <select value={/cash/i.test(it.payment_mode || '') ? 'Cash' : 'UPI'} onChange={(e) => edit(i, 'payment_mode', e.target.value)}><option>UPI</option><option>Cash</option></select>
-                <input className="num" inputMode="decimal" value={it.amount ?? ''} onChange={(e) => edit(i, 'amount', e.target.value)} /></>}
-              <button className="x sm" onClick={() => drop(i)} aria-label="Remove">✕</button>
-            </div>
+            kind === 'expense' ? (
+              <div key={i} className="it edit" style={{ '--i': i, flexDirection: 'column', alignItems: 'stretch' }}>
+                <div className="row gap6">
+                  <input value={it.description || ''} onChange={(e) => edit(i, 'description', e.target.value)} />
+                  <select value={it.category || ''} onChange={(e) => edit(i, 'category', e.target.value)}>{refs.cats.map((c) => <option key={c.id}>{c.name}</option>)}</select>
+                  <input className="num" inputMode="decimal" value={it.amount ?? ''} onChange={(e) => edit(i, 'amount', e.target.value)} />
+                  <button className="x sm" onClick={() => drop(i)} aria-label="Remove">✕</button>
+                </div>
+                <div className="row gap6 wrap">
+                  <select value={it.entry_type || 'expense'} onChange={(e) => setType(i, e.target.value)}>
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                    <option value="transfer">Transfer</option>
+                  </select>
+                  <select
+                    value={fromIdOf(it)}
+                    onChange={(e) => edit(i, 'account_id', e.target.value ? Number(e.target.value) : null)}
+                  >
+                    <option value="">Account…</option>
+                    {refs.accts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                  {(it.entry_type || 'expense') === 'transfer' && <>
+                    <span className="muted small">to</span>
+                    <select
+                      value={acctIdOf(it.to_account_id, it.to_account)}
+                      onChange={(e) => edit(i, 'to_account_id', e.target.value ? Number(e.target.value) : null)}
+                    >
+                      <option value="">to…</option>
+                      {refs.accts.filter((a) => String(a.id) !== fromIdOf(it)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    </select>
+                  </>}
+                </div>
+              </div>
+            ) : (
+              <div key={i} className="it edit" style={{ '--i': i }}>
+                {kind === 'diet' && <><input value={[it.name, it.qty].filter(Boolean).join(' · ')} onChange={(e) => edit(i, 'name', e.target.value) || edit(i, 'qty', '')} />
+                  <input className="num" inputMode="numeric" value={it.kcal ?? ''} onChange={(e) => edit(i, 'kcal', e.target.value)} /><span className="muted">kcal</span></>}
+                {kind === 'gym' && <><input value={it.exercise || ''} onChange={(e) => edit(i, 'exercise', e.target.value)} />
+                  <input className="num" value={it.sets ?? ''} onChange={(e) => edit(i, 'sets', e.target.value)} /><span className="muted">×</span>
+                  <input className="num" value={it.reps ?? ''} onChange={(e) => edit(i, 'reps', e.target.value)} />
+                  <input className="num" value={it.weight_kg ?? ''} onChange={(e) => edit(i, 'weight_kg', e.target.value)} /><span className="muted">kg</span></>}
+                <button className="x sm" onClick={() => drop(i)} aria-label="Remove">✕</button>
+              </div>
+            )
           ))}
           {kind === 'diet' && <div className="mac">
             <div className="la"><b>{Math.round(tot.kcal)}</b>kcal</div><div className="gr"><b>{Math.round(tot.p)}g</b>protein</div>

@@ -6,6 +6,7 @@ export default function DaySheet({ date, day, refs, onLog, onChanged, asPanel, o
   const sh = useSheet(onClose || (() => {}));
   const d = day || { expenses: [], gym: [], diet: [], routine: [] };
   const cat = (id) => refs.cats.find((c) => c.id === id)?.name || '';
+  const acct = (id) => refs.accts.find((a) => a.id === id)?.name || '';
   const spent = spentOf(d);
   const meals = ['breakfast', 'lunch', 'snack', 'dinner'];
   async function toggle(task) {
@@ -20,10 +21,24 @@ export default function DaySheet({ date, day, refs, onLog, onChanged, asPanel, o
 
       <section className="blk">
         <div className="blk-h"><span>Expenses</span><span className="muted">{d.expenses.length ? `${d.expenses.length} entries` : ''}</span></div>
-        {d.expenses.length ? d.expenses.map((e) => (
-          <div key={e.id} className="it" onDoubleClick={() => del('expenses', e.id)}>
-            <span>{e.description || cat(e.category_id)} <span className="muted">· {cat(e.category_id)} · {e.payment_mode} · {istTime(e.spent_at)}{e.entry_type === 'transfer' ? ' · transfer' : ''}</span></span><span>{rs(e.amount)}</span>
-          </div>)) : <p className="empty">No expenses. <button className="link" onClick={() => onLog('expense')}>Log one</button></p>}
+        {d.expenses.length ? d.expenses.map((e) => {
+          const type = e.entry_type || 'expense';
+          const from = acct(e.account_id);
+          const to = acct(e.to_account_id);
+          const acctLabel = type === 'transfer'
+            ? (from || to ? `${from || '?'} → ${to || '?'}` : e.payment_mode)
+            : (from || e.payment_mode);
+          const typeLabel = type === 'income' ? 'income' : type === 'transfer' ? 'transfer' : null;
+          const meta = [cat(e.category_id), acctLabel, istTime(e.spent_at), typeLabel].filter(Boolean).join(' · ');
+          return (
+            <div key={e.id} className="it" onDoubleClick={() => del('expenses', e.id)}>
+              <span>{e.description || cat(e.category_id)} <span className="muted">· {meta}</span></span>
+              {type === 'income'
+                ? <span className="ok-chip">+{rs(e.amount)}</span>
+                : <span className={type === 'transfer' ? 'muted' : ''}>{rs(e.amount)}</span>}
+            </div>
+          );
+        }) : <p className="empty">No expenses. <button className="link" onClick={() => onLog('expense')}>Log one</button></p>}
       </section>
 
       <section className="blk">
