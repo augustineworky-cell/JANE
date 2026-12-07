@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { supabase } from '../supabase.js';
 import { today, parse, rs, dayLabel, istDay, cycleStartOf, shiftCycle, cycleEnd, cycleLabel } from '../lib/dates.js';
 import { loadCycle, savePlan, copyPlan, saveActualBalance } from '../lib/data.js';
 import { Num, haptic } from '../lib/motion.js';
@@ -6,6 +7,14 @@ import { exportCycle } from '../lib/exportXlsx.js';
 
 const MS_DAY = 86400000;
 const HIDE = /^(salary|transfer)$/i;   // helper categories, shown only if used
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const daysText = (w = []) => {
+  const a = [...w].sort((x, y) => x - y);
+  if (a.length === 7) return 'Every day';
+  if (a.length > 1 && a.every((d, i) => i === 0 || d === a[i - 1] + 1)) return `${DAYS[a[0] - 1]}–${DAYS[a[a.length - 1] - 1]}`;
+  return a.map((d) => DAYS[d - 1]).join(', ');
+};
+const timeText = (t = '') => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
 
 export default function Money({ days, refs, budget, setBudget, onPick }) {
   const curCycle = cycleStartOf(today());
@@ -36,6 +45,19 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
   }, [cycle]);
 
   useEffect(() => { refresh(); }, [refresh, days]);
+
+  // fixed daily fares (metro, bus): logged by the database on schedule, edited here
+  const [fixed, setFixed] = useState([]);
+  const loadFixed = useCallback(async () => {
+    const { data, error } = await supabase.from('fixed_expenses').select('id,name,amount,weekdays,at_time,active,account_id,payment_mode').order('at_time');
+    if (!error) setFixed(data || []);   // table missing = card just stays hidden
+  }, []);
+  useEffect(() => { loadFixed(); }, [loadFixed]);
+  async function patchFixed(id, patch) {
+    const { error } = await supabase.from('fixed_expenses').update(patch).eq('id', id);
+    if (error) { setErr(error.message); return; }
+    haptic(8); await loadFixed();
+  }
 
   const [sheet, setSheet] = useState(() => { try { return localStorage.getItem('jane-sheet-url') || ''; } catch { return ''; } });
   const pasteSheet = () => {
@@ -271,6 +293,39 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
           </div>
         )}
       </section>
+
+      {fixed.length > 0 && (
+      <section className="blk card">
+        <div className="blk-h">
+          <span>Fixed expenses</span>
+          <span className="muted tiny">logged for you · new amounts apply from tomorrow</span>
+        </div>
+        {fixed.map((f) => {
+          const acct = refs.accts.find((a) => a.id === f.account_id);
+          return (
+            <div key={f.id} className="it" style={{ flexWrap: 'wrap', opacity: f.active ? 1 : 0.55 }}>
+              <div style={{ minWidth: 140, flex: 1 }}>
+                <div style={{ fontWeight: 500 }}>{f.name}</div>
+                <div className="muted tiny">{daysText(f.weekdays)} · {timeText(f.at_time)} · {acct?.name || f.payment_mode}</div>
+              </div>
+              <div className="row gap6">
+                <span className="muted">₹</span>
+                <input
+                  key={f.amount}
+                  className="num"
+                  inputMode="decimal"
+                  defaultValue={f.amount}
+                  aria-label={`${f.name} amount`}
+                  onBlur={(e) => { const v = Number(e.target.value); if (v > 0 && v !== Number(f.amount)) patchFixed(f.id, { amount: v }); else e.target.value = f.amount; }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                />
+                <button type="button" className={`pill sm ${f.active ? 'on' : ''}`} onClick={() => patchFixed(f.id, { active: !f.active })} aria-pressed={f.active}>{f.active ? 'on' : 'off'}</button>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+      )}
 
       <section className="blk card">
         <div className="blk-h">

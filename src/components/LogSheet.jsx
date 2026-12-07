@@ -70,6 +70,12 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
   });
   const todaysPlan = refs.plan.filter((p) => p.weekday === weekday(date));
 
+  /* expense quick adds: type it in by hand (no AI), and the monthly BCA saving move */
+  const indusId = refs.accts.find((a) => /indus/i.test(a.name))?.id;
+  const pnbId = refs.accts.find((a) => /punjab|pnb/i.test(a.name))?.id;
+  const blankRow = () => ({ description: '', category: (refs.cats.find((c) => /food/i.test(c.name)) || refs.cats[0])?.name, amount: '', entry_type: 'expense', payment_mode: 'UPI', account_id: bankId ?? null });
+  const bcaRow = () => ({ description: 'BCA saving', category: refs.cats.find((c) => /^bca/i.test(c.name))?.name || 'BCA', amount: 3750, entry_type: 'transfer', payment_mode: 'UPI', account_id: indusId, to_account_id: pnbId });
+
   const tot = card ? card.items.reduce((s, it) => ({
     kcal: s.kcal + (+it.kcal || 0),
     p: s.p + (+it.protein_g || 0),
@@ -91,6 +97,12 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
           {kind === 'gym' && <><div className="muted small">Today's plan ({weekday(date)})</div>
             {todaysPlan.length ? <button className="pill on" onClick={() => { setSaid('Done as planned'); setCard({ items: todaysPlan.map((p) => ({ exercise: p.exercises?.name, sets: p.sets, reps: p.reps_target })) }); }}>Done as planned ✓ · {todaysPlan[0].session_name}</button>
               : <p className="muted small">No plan for {weekday(date)} yet. Just say what you did.</p>}</>}
+
+          {kind === 'expense' && <><div className="muted small">Quick add</div>
+            <div className="row gap6 wrap">
+              <button className="pill on" onClick={() => { setSaid(''); setCard({ items: [blankRow()] }); }}>✍ Type it in</button>
+              {indusId && pnbId && <button className="pill" onClick={() => { setSaid('BCA saving'); setCard({ items: [bcaRow()] }); }}>BCA saving ₹3,750 · Indus → PNB</button>}
+            </div></>}
 
           <p className="muted center" style={{ marginTop: 22 }}>{kind === 'diet' ? 'Speak, type or snap your plate' : kind === 'gym' ? 'Tap the mic and say what you did, e.g. "bench 3 by 10 at 40"' : 'Say it, e.g. "60 on chai, UPI" or snap a UPI screenshot'}</p>
           <div className="row center gap14">
@@ -170,6 +182,7 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
           {kind === 'diet' && <p className="muted tiny">Estimate · tap any line to fix it</p>}
           <div className="row gap6" style={{ marginTop: 10 }}>
             <button className="pill on big" onClick={save} disabled={!card.items.length}>Save ✓</button>
+            {kind === 'expense' && <button className="pill big" onClick={() => setCard((c) => ({ ...c, items: [...c.items, blankRow()] }))}>+ Add another</button>}
             <button className="pill big" onClick={() => { setCard(null); setSaid(''); }}>Start over</button>
           </div>
         </div>}
