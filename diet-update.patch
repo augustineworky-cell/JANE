@@ -1,0 +1,532 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index 7baca47..2764616 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -12,12 +12,12 @@ import { loadRefs, loadMonth } from './lib/data.js';
+ import { today, shiftMonth, dayLabel } from './lib/dates.js';
+ import { haptic } from './lib/motion.js';
+ 
+-const TABS = [['home', 'Home'], ['money', 'Money'], ['body', 'Body'], ['routine', 'Routine']];
++const TABS = [['home', 'Home'], ['money', 'Money'], ['body', 'Diet'], ['routine', 'Routine']];
+ const ICON = {
+   home: <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1Z" />,
+   money: <><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M3 10.5h18M7 15.5h3" /></>,
+   log: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></>,
+-  body: <path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11" />,
++  body: <><path d="M12 4.5C8 4.5 5.5 7 5.5 10.5c0 4.2 2.6 9 6.5 9s6.5-4.8 6.5-9C18.5 7 16 4.5 12 4.5Z" /><path d="M12 4.5c0-1.4.8-2.4 2-2.8" /></>,
+   routine: <><path d="M9.5 6.5H20M9.5 12H20M9.5 17.5H20" /><path d="m3.5 6.5 1.3 1.3 2-2.4M3.5 12l1.3 1.3 2-2.4M3.5 17.5l1.3 1.3 2-2.4" /></>,
+ };
+ const Ico = ({ n }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON[n]}</svg>;
+@@ -71,7 +71,7 @@ function Jane({ user }) {
+   if (err && !refs) return <main className="boot"><div><p className="err">{err}</p><p className="muted small">If this says "permission denied", run supabase/migrations/001_jane_access.sql (see README).</p><button className="pill on" onClick={reload}>Retry</button> <button className="pill" onClick={() => supabase.auth.signOut()}>Sign out</button></div></main>;
+   if (!refs) return <div className="boot serif">Jane</div>;
+ 
+-  const props = { dir, month, setMonth, days, refs, selected: sel, onPick: pick, budget, setBudget, shift, onChanged: reload };
++  const props = { dir, month, setMonth, days, refs, selected: sel, onPick: pick, budget, setBudget, shift, onChanged: reload, notify };
+   const page = tab === 'money' ? <Money {...props} /> : tab === 'body' ? <Body {...props} /> : tab === 'routine' ? <Routine {...props} /> : <Home {...props} />;
+ 
+   return (
+diff --git a/src/components/MealPrompt.jsx b/src/components/MealPrompt.jsx
+new file mode 100644
+index 0000000..4ca62da
+--- /dev/null
++++ b/src/components/MealPrompt.jsx
+@@ -0,0 +1,82 @@
++import { useState } from 'react';
++import { parseMeals, sumItems, MEALS, MEAL_NAME } from '../lib/foods.js';
++import { saveDiet, saveWater } from '../lib/data.js';
++import { askAI } from '../lib/ai.js';
++import { haptic } from '../lib/motion.js';
++
++const guessMeal = () => { const h = new Date().getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 19 ? 'snack' : 'dinner'; };
++
++/** Paste the prompt Claude gave you (or type your own) -> macros are worked out here -> Save. */
++export default function MealPrompt({ date, text, setText, notify, onSaved }) {
++  const [res, setRes] = useState(null);   // { groups: [{ meal, items }], water }
++  const [busy, setBusy] = useState(false);
++  const [err, setErr] = useState('');
++
++  async function calc() {
++    setErr(''); setBusy(true);
++    try {
++      const out = parseMeals(text, guessMeal());
++      // anything the food list does not know goes to the AI (if it is set up); otherwise it stays flagged
++      for (const g of out.groups) {
++        const bad = g.items.filter((it) => it.unknown && !it.why);
++        if (!bad.length) continue;
++        try {
++          const ai = await askAI('diet', { text: bad.map((b) => b.qty).join(', '), context: { date, meal_guess: g.meal } });
++          if (ai?.items?.length) g.items = [...g.items.filter((it) => !bad.includes(it)), ...ai.items.map((it) => ({ name: it.name, qty: it.qty || '', kcal: Math.round(+it.kcal || 0), protein_g: it.protein_g ?? 0, carbs_g: it.carbs_g ?? 0, fat_g: it.fat_g ?? 0, ai: true }))];
++        } catch { /* stays flagged */ }
++      }
++      if (!out.groups.length && !out.water) setErr('Nothing to calculate yet. Try: lunch: 3 eggs, rice 200g, veg 100g');
++      else { setRes(out); haptic([10, 40, 10]); }
++    } finally { setBusy(false); }
++  }
++
++  const setMeal = (gi, meal) => setRes((r) => ({ ...r, groups: r.groups.map((g, i) => (i === gi ? { ...g, meal } : g)) }));
++  const drop = (gi, ii) => setRes((r) => ({ ...r, groups: r.groups.map((g, i) => (i === gi ? { ...g, items: g.items.filter((_, j) => j !== ii) } : g)) }));
++
++  async function save() {
++    setBusy(true); setErr('');
++    try {
++      for (const g of res.groups) { const ok = g.items.filter((it) => !it.unknown); if (ok.length) await saveDiet(g.meal, ok, date); }
++      if (res.water) await saveWater(date, res.water);
++      haptic([12, 60, 18]); notify?.('Saved'); setRes(null); setText(''); onSaved();
++    } catch (e) { setErr(e.message); } finally { setBusy(false); }
++  }
++
++  const all = res ? res.groups.flatMap((g) => g.items.filter((it) => !it.unknown)) : [];
++  const tot = sumItems(all);
++  const bad = res ? res.groups.flatMap((g) => g.items.filter((it) => it.unknown)) : [];
++
++  return (
++    <section className="dt-card dt-prompt" id="prompt-box">
++      <div className="dt-h"><h2>Log a meal</h2><span className="muted small">paste your prompt</span></div>
++      <textarea rows={3} value={text} onChange={(e) => { setText(e.target.value); if (res) setRes(null); }} placeholder={'lunch: 3 eggs, paneer 50g, rice 200g, veg 100g\nwater 500ml'} aria-label="Meal prompt" />
++      {!res && <div className="row gap6"><button className="pill on big" onClick={calc} disabled={busy || !text.trim()}>{busy ? 'Working…' : 'Calculate macros'}</button>{text && <button className="pill big" onClick={() => { setText(''); setErr(''); }}>Clear</button>}</div>}
++      {err && <p className="err">{err}</p>}
++
++      {res && (
++        <div className="dt-res">
++          {res.groups.map((g, gi) => (
++            <div key={gi} className="dt-grp">
++              <div className="row gap6 wrap">{MEALS.map((m) => <button key={m} className={`pill sm ${g.meal === m ? 'on' : ''}`} onClick={() => setMeal(gi, m)}>{MEAL_NAME[m]}</button>)}</div>
++              {g.items.map((it, ii) => (
++                <div key={ii} className={`dt-it ${it.unknown ? 'bad' : ''}`}>
++                  <div className="dt-it-main"><b>{it.name}</b><span className="muted tiny">{it.unknown ? (it.why || 'Not in the food list. Add the amount in grams, or set up the AI key in Settings.') : `${it.qty}${it.ai ? ' · AI estimate' : ''}`}</span></div>
++                  {!it.unknown && <div className="dt-it-n"><b>{it.kcal}</b><span className="muted tiny">{Math.round(it.protein_g)}g P</span></div>}
++                  <button className="x sm" onClick={() => drop(gi, ii)} aria-label={`Remove ${it.name}`}>✕</button>
++                </div>
++              ))}
++            </div>
++          ))}
++          {res.water > 0 && <div className="dt-it"><div className="dt-it-main"><b>Water</b></div><div className="dt-it-n"><b>{res.water}</b><span className="muted tiny">ml</span></div></div>}
++          {all.length > 0 && <div className="mac">
++            <div className="la"><b>{Math.round(tot.kcal)}</b>kcal</div><div className="gr"><b>{Math.round(tot.p)}g</b>protein</div>
++            <div className="ye"><b>{Math.round(tot.c)}g</b>carbs</div><div className="co"><b>{Math.round(tot.f)}g</b>fat</div>
++          </div>}
++          {bad.length > 0 && <p className="muted tiny">{bad.length} item{bad.length > 1 ? 's' : ''} left out because the amount is unclear.</p>}
++          <p className="muted tiny">Estimates from a fixed food list, so the same meal always gives the same numbers.</p>
++          <div className="row gap6"><button className="pill on big" onClick={save} disabled={busy || (!all.length && !res.water)}>Save ✓</button><button className="pill big" onClick={() => setRes(null)}>Edit prompt</button></div>
++        </div>
++      )}
++    </section>
++  );
++}
+diff --git a/src/diet.css b/src/diet.css
+new file mode 100644
+index 0000000..b833244
+--- /dev/null
++++ b/src/diet.css
+@@ -0,0 +1,52 @@
++/* Jane · Diet page. Uses the same orange skin as the rest of the app. */
++.dt-hero .big { display: flex; align-items: baseline; gap: 8px; font-size: 54px; margin: 4px 0 14px; font-variant-numeric: tabular-nums; }
++.dt-unit { font-size: 15px; font-weight: 500; letter-spacing: 0; opacity: .8; }
++.dt-day { display: flex; gap: 5px; margin-bottom: 14px; }
++.dt-seg { position: relative; min-width: 0; height: 30px; border-radius: 10px; overflow: hidden; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.22); }
++.dt-seg i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(255,255,255,.55), rgba(255,255,255,.85)); transition: width .6s var(--out); }
++.dt-seg span { position: relative; display: block; padding: 0 9px; line-height: 28px; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; mix-blend-mode: normal; text-shadow: 0 1px 6px rgba(61,9,4,.45); }
++
++.dt-card { background: #fff; border-radius: 22px; padding: 16px 16px 16px; margin: 0 0 12px; box-shadow: 0 10px 28px -18px rgba(60,30,10,.35); }
++.dt-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
++.dt-h h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
++.dt-h h3 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
++.dt-sec { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 2px 12px; }
++.dt-sec h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.03em; }
++
++.dt-prompt textarea { width: 100%; resize: vertical; min-height: 78px; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; font: 14px/1.45 var(--sans); background: #fffaf6; color: var(--text); }
++.dt-prompt textarea:focus-visible { outline: 2px solid var(--or); outline-offset: 1px; }
++.dt-res { display: flex; flex-direction: column; gap: 8px; }
++.dt-grp { display: flex; flex-direction: column; gap: 4px; }
++.dt-it { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
++.dt-it-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
++.dt-it-main b { font-size: 14px; font-weight: 500; }
++.dt-it-n { text-align: right; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
++.dt-it-n b { font-size: 15px; font-weight: 600; }
++.dt-it.bad .dt-it-main b { color: #b3261e; }
++
++.dt-m { display: grid; grid-template-columns: 62px 1fr auto; align-items: center; gap: 12px; padding: 7px 0; font-size: 14px; }
++.dt-m b { font-weight: 600; font-variant-numeric: tabular-nums; } .dt-m small { font-weight: 400; color: var(--muted); font-size: 12px; }
++.dt-bar { height: 10px; border-radius: 99px; background: #f1e9e3; overflow: hidden; }
++.dt-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--or-2), var(--or)); transition: width .6s var(--out); }
++.dt-bar i.hi { background: #8a1c0c; }
++
++.dt-w { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; } .dt-w small { font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
++.dt-cups { display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; margin-bottom: 12px; }
++.dt-cups i { height: 26px; border-radius: 6px 6px 9px 9px; background: #f1e9e3; transition: background-color .3s; }
++.dt-cups i.on { background: linear-gradient(#7cc4f2, #2f8fd8); }
++.dt-cups i.half { background: linear-gradient(to top, #5eb3ea 50%, #f1e9e3 50%); }
++
++.dt-meal.done { background: #fff8f2; }
++.dt-plan-n { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .dt-plan-n b { color: var(--text); font-size: 16px; font-weight: 600; }
++.dt-tick { border: 0; background: var(--gr); color: var(--gr-t); border-radius: 99px; padding: 5px 11px; font-size: 12.5px; font-weight: 600; }
++.dt-foods { margin: 0 0 12px; font-size: 13.5px; line-height: 1.5; color: #5d544d; }
++.dt-meal.done .dt-foods { margin-bottom: 0; }
++
++.dt-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
++.dt-stats div { background: #f1f1f1; border-radius: 20px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
++.dt-stats b { font-size: 22px; font-weight: 600; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
++.dt-kbars .kb.lo i { background: #ead9cc; } .dt-kbars .kb.hi i { background: #8a1c0c; }
++.dt-legend { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 10px 0 0; }
++.dt-legend b { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; background: var(--or); }
++.dt-legend b.lo { background: #ead9cc; } .dt-legend b.hi { background: #8a1c0c; }
++@media (prefers-reduced-motion: reduce) { .dt-seg i, .dt-bar i { transition: none; } }
+diff --git a/src/lib/data.js b/src/lib/data.js
+index f7b20a2..2e374f9 100644
+--- a/src/lib/data.js
++++ b/src/lib/data.js
+@@ -16,19 +16,22 @@ export async function loadRefs() {
+ /** Everything logged in a month, grouped by IST day. */
+ export async function loadMonth(key) {
+   const from = monthStart(key), to = monthEnd(key);
+-  const [ex, wo, di, rc] = await Promise.all([
++  const [ex, wo, di, rc, wa] = await Promise.all([
+     supabase.from('expenses').select('id,amount,spent_at,description,payment_mode,category_id,account_id,to_account_id,entry_type')
+       .gte('spent_at', from + 'T00:00:00+05:30').lt('spent_at', addDays(to, 1) + 'T00:00:00+05:30').order('spent_at'),
+     supabase.from('workout_logs').select('id,date,sets_done,reps_done,weight_kg,notes,exercise_id,exercises(name)').gte('date', from).lte('date', to),
+     supabase.from('diet_logs').select('*').gte('date', from).lte('date', to).order('created_at'),
+     supabase.from('routine_checks').select('id,date,item,done').gte('date', from).lte('date', to),
++    // water: if 004_water_logs.sql has not been run yet, the app keeps working and water just shows 0
++    supabase.from('water_logs').select('id,date,ml').gte('date', from).lte('date', to).order('created_at').then((r) => (r.error ? { data: [] } : r)),
+   ]);
+   const days = {};
+-  const day = (d) => (days[d] = days[d] || { expenses: [], gym: [], diet: [], routine: [] });
++  const day = (d) => (days[d] = days[d] || { expenses: [], gym: [], diet: [], routine: [], water: [] });
+   for (const e of must(ex)) day(istDay(e.spent_at)).expenses.push(e);
+   for (const w of must(wo)) day(w.date).gym.push(w);
+   for (const m of must(di)) day(m.date).diet.push(m);
+   for (const r of must(rc)) day(r.date).routine.push(r);
++  for (const w of wa.data || []) day(w.date).water.push(w);
+   return days;
+ }
+ 
+@@ -72,6 +75,7 @@ export const spentOf = (d) => (d?.expenses || []).filter((e) => !e.entry_type ||
+ export const mealsOf = (d) => new Set((d?.diet || []).map((m) => m.meal)).size;
+ export const kcalOf = (d) => (d?.diet || []).reduce((s, m) => s + (Number(m.approx_calories) || 0), 0);
+ export const proteinOf = (d) => (d?.diet || []).reduce((s, m) => s + (Number(m.protein_g) || 0), 0);
++export const waterOf = (d) => (d?.water || []).reduce((s, w) => s + (Number(w.ml) || 0), 0);
+ export const routineDone = (d) => (d?.routine || []).filter((r) => r.done).length;
+ 
+ /* ---------- saving ---------- */
+@@ -128,6 +132,10 @@ export async function saveDiet(meal, items, date) {
+   return must(await supabase.from('diet_logs').insert(rows).select());
+ }
+ 
++export async function saveWater(date, ml) {
++  return must(await supabase.from('water_logs').insert({ date, ml: Math.round(ml) }).select());
++}
++
+ async function exerciseId(name) {
+   const n = String(name).trim();
+   const found = must(await supabase.from('exercises').select('id,name').ilike('name', n).limit(1));
+diff --git a/src/lib/foods.js b/src/lib/foods.js
+new file mode 100644
+index 0000000..e59d6bf
+--- /dev/null
++++ b/src/lib/foods.js
+@@ -0,0 +1,129 @@
++/* Jane · diet brain. Runs in the app (no AI, no network), so the same food always gives the same numbers.
++   Numbers are honest estimates per 100 g (or 100 ml for liquids). Edit a food or add your own at the bottom of FOODS. */
++
++export const TARGET = { kcal: 2400, protein: 110, carbs: 330, fat: 70, water: 3000 }; // water in ml
++
++export const MEALS = ['breakfast', 'lunch', 'snack', 'dinner'];
++export const MEAL_NAME = { breakfast: 'Breakfast', lunch: 'Lunch', snack: 'Evening snack', dinner: 'Dinner' };
++export const MEAL_TIME = { breakfast: 'morning', lunch: 'afternoon', snack: 'evening', dinner: 'night' };
++
++/* k = kcal, p = protein g, c = carbs g, f = fat g (all per 100 g/ml).  piece = grams in one piece, katori/cup/tbsp/tsp/scoop = grams per measure. */
++const FOODS = [
++  { id: 'banana', label: 'Banana', keys: ['banana', 'bananas', 'banans', 'banan', 'kela', 'kele'], k: 89, p: 1.1, c: 22.8, f: 0.3, piece: 118 },
++  { id: 'milk', label: 'Full cream milk', keys: ['full cream milk', 'milk', 'doodh', 'dudh'], k: 86, p: 3.2, c: 4.8, f: 6, liquid: true, cup: 240, katori: 150 },
++  { id: 'pb', label: 'Peanut butter', keys: ['peanut butter', 'penut butter', 'penaut butter', 'peanutbutter', 'pb'], k: 588, p: 25, c: 20, f: 50, tbsp: 16, tsp: 5 },
++  { id: 'oats', label: 'Oats (raw)', keys: ['oats', 'oat', 'rolled oats'], k: 389, p: 16.9, c: 66.3, f: 6.9, cup: 80, katori: 40 },
++  { id: 'paneer', label: 'Paneer', keys: ['paneer', 'panner', 'panir'], k: 265, p: 18.3, c: 1.2, f: 20.8, piece: 25 },
++  { id: 'egg', label: 'Egg', keys: ['egg', 'eggs', 'anda', 'ande', 'boiled egg'], k: 143, p: 12.6, c: 0.7, f: 9.5, piece: 50 },
++  { id: 'rice', label: 'White rice (cooked)', keys: ['white rice', 'cooked rice', 'rice', 'chawal'], k: 130, p: 2.7, c: 28.2, f: 0.3, katori: 150, cup: 160 },
++  { id: 'veg', label: 'Capsicum + beans sabzi', keys: ['capsicum and green beans', 'capsicum green beans', 'capscumi', 'capsicum', 'green beans', 'beans', 'veg mix', 'veggies', 'veg', 'sabzi', 'sabji', 'vegetables'], k: 55, p: 1.7, c: 5.5, f: 3, katori: 100 },
++  { id: 'chickensoya', label: 'Chicken + soya mix (cooked)', keys: ['chicken and soya mix', 'chicken soya mix', 'chicken soya', 'chicken and soya', 'soya chicken'], k: 140, p: 24, c: 5.5, f: 2.5, katori: 120 },
++  { id: 'chicken', label: 'Chicken (cooked)', keys: ['chicken breast', 'chicken'], k: 165, p: 31, c: 0, f: 3.6, katori: 120 },
++  { id: 'soya', label: 'Soya chunks (soaked)', keys: ['soya chunks', 'soy chunks', 'soya', 'soy', 'nutrela'], k: 115, p: 17, c: 11, f: 0.2, katori: 100 },
++  { id: 'soyadry', label: 'Soya chunks (dry)', keys: ['dry soya', 'dry soya chunks', 'raw soya'], k: 345, p: 52, c: 33, f: 0.5, katori: 40 },
++  { id: 'whey', label: 'Whey protein', keys: ['whey protein', 'whey', 'protein powder', 'protein shake'], k: 400, p: 80, c: 10, f: 5, scoop: 30 },
++  { id: 'roti', label: 'Roti', keys: ['roti', 'chapati', 'chapatti', 'phulka'], k: 300, p: 9, c: 50, f: 7, piece: 40 },
++  { id: 'dal', label: 'Dal (cooked)', keys: ['dal', 'daal', 'lentils'], k: 105, p: 6.5, c: 17, f: 1.6, katori: 150 },
++  { id: 'curd', label: 'Curd', keys: ['curd', 'dahi', 'yogurt', 'yoghurt'], k: 60, p: 3.5, c: 4.7, f: 3.3, katori: 150 },
++  { id: 'chana', label: 'Chana (boiled)', keys: ['chana', 'chickpeas', 'chole', 'kala chana'], k: 164, p: 8.9, c: 27, f: 2.6, katori: 150 },
++  { id: 'almond', label: 'Almonds', keys: ['almonds', 'almond', 'badam'], k: 579, p: 21, c: 22, f: 50, piece: 1.2 },
++  { id: 'apple', label: 'Apple', keys: ['apple', 'seb'], k: 52, p: 0.3, c: 14, f: 0.2, piece: 180 },
++  { id: 'bread', label: 'Bread (brown)', keys: ['brown bread', 'bread'], k: 250, p: 10, c: 43, f: 3.5, piece: 30 },
++  { id: 'oil', label: 'Cooking oil', keys: ['cooking oil', 'oil', 'ghee'], k: 880, p: 0, c: 0, f: 100, tbsp: 14, tsp: 4.5 },
++  { id: 'sugar', label: 'Sugar', keys: ['sugar', 'cheeni'], k: 400, p: 0, c: 100, f: 0, tsp: 4, tbsp: 12 },
++  { id: 'khichdi', label: 'Khichdi', keys: ['khichdi', 'khichri'], k: 120, p: 4.5, c: 20, f: 2.5, katori: 200 },
++  { id: 'poha', label: 'Poha', keys: ['poha'], k: 130, p: 2.5, c: 25, f: 2.5, katori: 150 },
++];
++
++/* water has no macros, it is tracked separately */
++const WATER_RE = /\b(water|paani|pani)\b/i;
++
++const UNIT = {
++  kg: 'kg', kgs: 'kg', g: 'g', gm: 'g', gms: 'g', gram: 'g', grams: 'g', ml: 'ml', l: 'l', ltr: 'l', ltrs: 'l', litre: 'l', litres: 'l', liter: 'l', liters: 'l',
++  tbsp: 'tbsp', tsp: 'tsp', cup: 'cup', cups: 'cup', katori: 'katori', katoris: 'katori', bowl: 'katori', bowls: 'katori',
++  scoop: 'scoop', scoops: 'scoop', pc: 'pc', pcs: 'pc', piece: 'pc', pieces: 'pc', slice: 'pc', slices: 'pc', no: 'pc', nos: 'pc', glass: 'glass', glasses: 'glass',
++};
++
++const KEYS = FOODS.flatMap((f) => f.keys.map((k) => [k, f])).sort((a, b) => b[0].length - a[0].length);
++const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++const findFood = (name) => (KEYS.find(([k]) => new RegExp(`\\b${esc(k)}s?\\b`).test(name)) || [])[1] || null;
++const r1 = (n) => Math.round(n * 10) / 10;
++
++/** Grams (or ml) for a number + unit of one food. null = we cannot tell how much that is. */
++function baseAmount(food, n, unit) {
++  switch (unit) {
++    case 'g': case 'ml': return n;
++    case 'kg': case 'l': return n * 1000;
++    case 'tbsp': return n * (food.tbsp ?? 15);
++    case 'tsp': return n * (food.tsp ?? 5);
++    case 'cup': return n * (food.cup ?? 240);
++    case 'katori': return n * (food.katori ?? 150);
++    case 'scoop': return n * (food.scoop ?? 30);
++    case 'glass': return n * 250;
++    default:
++      if (food.piece) return n * food.piece;                // a count: "3 banana", "2 roti"
++      return n >= 20 ? n : null;                            // "250 rice" with no unit: read it as grams
++  }
++}
++
++const STOP = /\b(of|medium|medium size|medium sized|size|sized|large|small|big|cooked|raw|fresh|whole|boiled|the|a|an|my|some|approx|about|around|left over|leftover|total)\b/gi;
++
++function parseOne(raw) {
++  let s = ' ' + raw.toLowerCase().replace(/\bx\s*(\d)/g, '$1').replace(/(\d)\s*x\b/g, '$1') + ' ';
++  const m = s.match(/(\d+(?:\.\d+)?|\.\d+)\s*(kgs?|grams?|gms?|gm|g|ml|ltrs?|litres?|liters?|l|tbsp|tsp|cups?|katoris?|bowls?|scoops?|pcs?|pieces?|slices?|nos?|glass(?:es)?)?(?![a-z])/);
++  let n = 1, unit = 'pc';
++  if (m) { n = parseFloat(m[1]); unit = UNIT[m[2]] || 'pc'; s = s.replace(m[0], ' '); }
++  const name = s.replace(STOP, ' ').replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
++  return { raw: raw.trim(), n, unit, name, hadNumber: !!m };
++}
++
++/** "lunch: 3 eggs, rice 250g, veg 80g" -> { groups: [{ meal, items: [...] }], water: ml } */
++export function parseMeals(text, defaultMeal = 'snack') {
++  const groups = []; let water = 0;
++  const lines = String(text || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
++  let cur = null;
++  for (let line of lines) {
++    const pre = line.match(/^(breakfast|bf|lunch|launch|evening snack|evening|snack|dinner|[bsld])\s*[:=\-]\s*/i);
++    if (pre) {
++      const w = pre[1].toLowerCase();
++      const meal = /^(breakfast|bf|b)$/.test(w) ? 'breakfast' : /^(lunch|launch|l)$/.test(w) ? 'lunch' : /^(dinner|d)$/.test(w) ? 'dinner' : 'snack';
++      cur = groups.find((g) => g.meal === meal) || (groups.push({ meal, items: [] }), groups[groups.length - 1]);
++      line = line.slice(pre[0].length);
++    }
++    if (!cur) { cur = { meal: defaultMeal, items: [] }; groups.push(cur); }
++    const parts = line.split(/[,;+&]|\s+with\s+|\s+and\s+(?=[\d.])/i).map((p) => p.trim()).filter(Boolean);
++    for (const part of parts) {
++      const q = parseOne(part);
++      if (!q.name && !q.hadNumber) continue;
++      if (WATER_RE.test(q.name)) { const ml = baseAmount({}, q.n, q.unit === 'pc' ? 'glass' : q.unit); if (ml) water += ml; continue; }
++      const food = findFood(q.name);
++      if (!food) { cur.items.push({ name: q.name || q.raw, qty: q.raw, unknown: true }); continue; }
++      const amt = baseAmount(food, q.n, q.unit);
++      if (amt == null) { cur.items.push({ name: food.label, qty: q.raw, unknown: true, why: 'Say how many grams, e.g. "' + food.keys[0] + ' 100g"' }); continue; }
++      const x = amt / 100;
++      cur.items.push({
++        name: food.label, id: food.id,
++        qty: q.unit === 'pc' ? `${q.n} pc` : `${Math.round(amt)} ${food.liquid ? 'ml' : 'g'}`,
++        kcal: Math.round(food.k * x), protein_g: r1(food.p * x), carbs_g: r1(food.c * x), fat_g: r1(food.f * x),
++      });
++    }
++  }
++  return { groups: groups.filter((g) => g.items.length), water: Math.round(water) };
++}
++
++export const sumItems = (items) => items.reduce((s, it) => ({
++  kcal: s.kcal + (+it.kcal || 0), p: s.p + (+it.protein_g || 0), c: s.c + (+it.carbs_g || 0), f: s.f + (+it.fat_g || 0),
++}), { kcal: 0, p: 0, c: 0, f: 0 });
++
++/* ------------------------------------------------------------------
++   Your ready plan (v1). Same foods you eat now, portions trimmed so the day lands near 2,400 kcal and 110 g protein.
++   The text is also the prompt you can paste in the box on the Diet page.
++------------------------------------------------------------------ */
++export const PLAN = [
++  { meal: 'breakfast', prompt: '2 banana, milk 250ml, oats 40g, peanut butter 20g' },
++  { meal: 'lunch', prompt: '3 eggs, paneer 50g, rice 200g, veg 100g' },
++  { meal: 'snack', prompt: '2 banana, milk 250ml, peanut butter 20g' },
++  { meal: 'dinner', prompt: 'chicken soya mix 150g, rice 200g, veg 100g' },
++].map((m) => { const g = parseMeals(m.prompt, m.meal).groups[0]; return { ...m, items: g.items, ...sumItems(g.items) }; });
++
++export const planPrompt = (p) => `${p.meal}: ${p.prompt}`;
+diff --git a/src/pages/Body.jsx b/src/pages/Body.jsx
+index 75ae3ca..4415cd2 100644
+--- a/src/pages/Body.jsx
++++ b/src/pages/Body.jsx
+@@ -1,31 +1,99 @@
+-import { monthLabel, dayLabel } from '../lib/dates.js';
+-import { kcalOf, proteinOf } from '../lib/data.js';
+-import { Num } from '../lib/motion.js';
+-
+-export default function Body({ month, days, onPick }) {
+-  const keys = Object.keys(days).sort();
+-  const dietDays = keys.filter((d) => days[d].diet.length);
+-  const gymDays = keys.filter((d) => days[d].gym.length);
++import { useEffect, useState } from 'react';
++import MealPrompt from '../components/MealPrompt.jsx';
++import { Num, haptic } from '../lib/motion.js';
++import { today, dayLabel, monthLabel } from '../lib/dates.js';
++import { kcalOf, proteinOf, waterOf, saveDiet, saveWater, deleteRow } from '../lib/data.js';
++import { TARGET, PLAN, MEALS, MEAL_NAME, MEAL_TIME, planPrompt } from '../lib/foods.js';
++import '../diet.css';
++
++const fmt = (n) => Math.round(n).toLocaleString('en-IN');
++const sum = (d, k) => (d?.diet || []).reduce((s, m) => s + (Number(m[k]) || 0), 0);
++
++export default function Body({ month, setMonth, days, onPick, onChanged, notify }) {
++  const t = today(), x = days[t];
++  useEffect(() => { if (month !== t.slice(0, 7)) setMonth(t.slice(0, 7)); }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
++
++  const [draft, setDraft] = useState('');
++  const [busy, setBusy] = useState(false);
++  const eaten = kcalOf(x), prot = proteinOf(x), carb = sum(x, 'carbs_g'), fat = sum(x, 'fat_g'), water = waterOf(x);
++  const left = TARGET.kcal - eaten;
++  const loggedOf = (m) => (x?.diet || []).filter((r) => r.meal === m);
++  const kcalIn = (rows) => rows.reduce((s, r) => s + (Number(r.approx_calories) || 0), 0);
++
++  async function run(fn) { if (busy) return; setBusy(true); try { await fn(); haptic(10); onChanged(); } catch (e) { notify?.(e.message); } finally { setBusy(false); } }
++  const ate = (p) => run(() => saveDiet(p.meal, p.items, t).then(() => notify?.(`${MEAL_NAME[p.meal]} saved`)));
++  const sip = (ml) => run(() => saveWater(t, ml));
++  const undoSip = () => { const last = (x?.water || []).slice(-1)[0]; if (last) run(() => deleteRow('water_logs', last.id)); };
++  const change = (p) => { setDraft(planPrompt(p)); document.getElementById('prompt-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
++
++  /* month view */
++  const dietDays = Object.keys(days).sort().filter((d) => days[d].diet.length);
+   const avg = (f) => (dietDays.length ? dietDays.reduce((s, d) => s + f(days[d]), 0) / dietDays.length : 0);
+-  const maxK = Math.max(1, ...dietDays.map((d) => kcalOf(days[d])));
++  const onTarget = dietDays.filter((d) => Math.abs(kcalOf(days[d]) - TARGET.kcal) <= TARGET.kcal * 0.1).length;
++  const maxK = Math.max(TARGET.kcal * 1.2, ...dietDays.map((d) => kcalOf(days[d])));
++  const band = (k) => (Math.abs(k - TARGET.kcal) <= TARGET.kcal * 0.1 ? 'ok' : k < TARGET.kcal ? 'lo' : 'hi');
++
++  const cups = Math.ceil(TARGET.water / 250);
++  const macros = [['Protein', prot, TARGET.protein], ['Carbs', carb, TARGET.carbs], ['Fat', fat, TARGET.fat]];
++
+   return (
+     <>
+-      <section className="hero"><div className="lbl">Avg kcal · {monthLabel(month)}</div><div className="big serif"><Num v={Math.round(avg(kcalOf))} /></div><span className="chip">{dietDays.length} logged days · {Math.round(avg(proteinOf))}g protein avg</span></section>
+-      <div className="stats">
+-        <div className="st"><div className="muted">Gym days · {monthLabel(month)}</div><div className="n serif"><Num v={gymDays.length} /></div><div className="muted tiny">sessions logged</div></div>
+-        <div className="st"><div className="muted">Avg protein</div><div className="n serif"><Num v={`${Math.round(avg(proteinOf))}g`} /></div><div className="muted tiny">per logged day</div></div>
+-      </div>
+-      <section className="blk card">
+-        <div className="blk-h"><span>Calories by day</span></div>
+-        {dietDays.length ? <div className="kbars">{dietDays.map((d, i) => (
+-          <button key={d} className="kb" onClick={() => onPick(d)} title={`${dayLabel(d)} · ${Math.round(kcalOf(days[d]))} kcal`}><i style={{ height: (kcalOf(days[d]) / maxK * 100) + '%', '--i': i }} /><span>{Number(d.slice(8))}</span></button>
+-        ))}</div> : <p className="empty">No meals logged this month.</p>}
++      <section className="hero dt-hero">
++        <div className="lbl">{dayLabel(t)} · target {fmt(TARGET.kcal)} kcal</div>
++        <div className="big serif"><Num v={fmt(Math.abs(left))} /><span className="dt-unit">{left >= 0 ? 'kcal left' : 'kcal over'}</span></div>
++        <div className="dt-day" role="img" aria-label="Meals logged today">
++          {PLAN.map((p) => { const k = kcalIn(loggedOf(p.meal)); return (
++            <div key={p.meal} className="dt-seg" style={{ flex: p.kcal }}><i style={{ width: Math.min(100, (k / p.kcal) * 100) + '%' }} /><span>{MEAL_NAME[p.meal].split(' ').pop()}</span></div>
++          ); })}
++        </div>
++        <span className="chip">{fmt(eaten)} eaten · {Math.round(prot)}g protein</span>
+       </section>
+-      <section className="blk card">
+-        <div className="blk-h"><span>Workouts</span></div>
+-        {gymDays.length ? gymDays.slice().reverse().map((d) => (
+-          <button key={d} className="it rowbtn" onClick={() => onPick(d)}><span>{dayLabel(d)}</span><span className="muted">{days[d].gym.map((g) => g.exercises?.name).filter(Boolean).join(', ')}</span></button>
+-        )) : <p className="empty">No workouts logged this month.</p>}
++
++      <MealPrompt date={t} text={draft} setText={setDraft} notify={notify} onSaved={onChanged} />
++
++      <section className="dt-card">
++        <div className="dt-h"><h2>Macros today</h2><span className="muted small">{fmt(eaten)} / {fmt(TARGET.kcal)} kcal</span></div>
++        {macros.map(([n, v, g]) => (
++          <div key={n} className="dt-m"><span>{n}</span><div className="dt-bar"><i className={v > g * 1.1 ? 'hi' : ''} style={{ width: Math.min(100, (v / g) * 100) + '%' }} /></div><b>{Math.round(v)}<small> / {g} g</small></b></div>
++        ))}
++      </section>
++
++      <section className="dt-card">
++        <div className="dt-h"><h2>Water</h2><b className="dt-w">{(water / 1000).toFixed(2).replace(/\.?0+$/, '')}<small> / {TARGET.water / 1000} L</small></b></div>
++        <div className="dt-cups" role="img" aria-label={`${water} of ${TARGET.water} ml`}>{Array.from({ length: cups }, (_, i) => <i key={i} className={water >= (i + 1) * 250 ? 'on' : water > i * 250 ? 'half' : ''} />)}</div>
++        <div className="row gap6 wrap">
++          <button className="pill on" onClick={() => sip(250)} disabled={busy}>+ Glass 250 ml</button>
++          <button className="pill" onClick={() => sip(500)} disabled={busy}>+ Bottle 500 ml</button>
++          {water > 0 && <button className="link muted small" onClick={undoSip}>Undo last</button>}
++        </div>
++      </section>
++
++      <div className="dt-sec"><h2>Today's plan</h2><span className="muted small">{fmt(PLAN.reduce((s, p) => s + p.kcal, 0))} kcal · {Math.round(PLAN.reduce((s, p) => s + p.p, 0))}g protein</span></div>
++      {PLAN.map((p) => { const rows = loggedOf(p.meal), done = rows.length > 0; return (
++        <section key={p.meal} className={`dt-card dt-meal ${done ? 'done' : ''}`}>
++          <div className="dt-h">
++            <div><h3>{MEAL_NAME[p.meal]}</h3><span className="muted tiny">{MEAL_TIME[p.meal]}</span></div>
++            {done ? <button className="dt-tick" onClick={() => onPick(t)} aria-label={`${MEAL_NAME[p.meal]} logged, tap to review`}>✓ {fmt(kcalIn(rows))} kcal · {Math.round(sum({ diet: rows }, 'protein_g'))}g P</button>
++              : <span className="dt-plan-n"><b>{fmt(p.kcal)}</b> kcal · {Math.round(p.p)}g P</span>}
++          </div>
++          <p className="dt-foods">{done ? rows.map((r) => r.food_item).join(' · ') : p.items.map((i) => `${i.name} ${i.qty}`).join(' · ')}</p>
++          {!done && <div className="row gap6"><button className="pill on" onClick={() => ate(p)} disabled={busy}>I ate this</button><button className="pill" onClick={() => change(p)}>Change it</button></div>}
++        </section>
++      ); })}
++
++      <div className="dt-sec"><h2>{monthLabel(month)}</h2></div>
++      <div className="dt-stats">
++        <div><span className="muted small">Avg kcal</span><b><Num v={fmt(avg(kcalOf))} /></b></div>
++        <div><span className="muted small">Avg protein</span><b><Num v={`${Math.round(avg(proteinOf))}g`} /></b></div>
++        <div><span className="muted small">On target</span><b><Num v={`${onTarget}/${dietDays.length}`} /></b></div>
++      </div>
++      <section className="dt-card">
++        {dietDays.length ? <>
++          <div className="kbars dt-kbars">{dietDays.map((d, i) => { const k = kcalOf(days[d]); return (
++            <button key={d} className={`kb ${band(k)}`} onClick={() => onPick(d)} title={`${dayLabel(d)} · ${fmt(k)} kcal`}><i style={{ height: (k / maxK * 100) + '%', '--i': i }} /><span>{Number(d.slice(8))}</span></button>
++          ); })}</div>
++          <p className="muted tiny dt-legend"><b className="ok" /> within 10% of {fmt(TARGET.kcal)} <b className="lo" /> under <b className="hi" /> over</p>
++        </> : <p className="empty">No meals logged this month. Log your first one above.</p>}
+       </section>
+     </>
+   );
+diff --git a/src/pages/Home.jsx b/src/pages/Home.jsx
+index e7402ed..f4ed609 100644
+--- a/src/pages/Home.jsx
++++ b/src/pages/Home.jsx
+@@ -3,7 +3,8 @@ import { supabase } from '../supabase.js';
+ import Calendar from '../components/Calendar.jsx';
+ import { Num } from '../lib/motion.js';
+ import { monthLabel, monthStart, today, rs, addDays, shiftMonth, parse, istDay } from '../lib/dates.js';
+-import { spentOf, mealsOf, kcalOf, routineDone } from '../lib/data.js';
++import { spentOf, mealsOf, kcalOf, routineDone, waterOf } from '../lib/data.js';
++import { TARGET } from '../lib/foods.js';
+ 
+ /** Days in a row with a workout, counting back from today (or yesterday if today is not logged yet). */
+ function streak(days, test) {
+@@ -78,11 +79,10 @@ function smooth(p) {
+ export default function Home({ month, days, refs, selected, onPick, budget, shift, dir }) {
+   const t = today(), x = days[t];
+   const monthSpent = Object.values(days).reduce((s, d) => s + spentOf(d), 0);
+-  const gymStreak = streak(days, (d) => (d?.gym || []).length > 0);
+   const stats = [
+     ['Spent today', rs(spentOf(x)), `${rs(monthSpent)} this month`],
+-    ['Gym', (x?.gym || []).length ? 'Done' : '—', (x?.gym || []).length ? `${x.gym.length} exercise${x.gym.length > 1 ? 's' : ''}${gymStreak > 1 ? ` · ${gymStreak}-day streak` : ''}` : gymStreak ? `${gymStreak}-day streak` : 'not yet today'],
+-    ['Meals', `${mealsOf(x)}/4`, kcalOf(x) ? `${Math.round(kcalOf(x))} kcal` : 'nothing logged'],
++    ['Water', `${(waterOf(x) / 1000).toFixed(1)} L`, `of ${TARGET.water / 1000} L today`],
++    ['Meals', `${mealsOf(x)}/4`, kcalOf(x) ? `${Math.round(kcalOf(x))} of ${TARGET.kcal} kcal` : 'nothing logged'],
+     ['Routine', refs.routine.length ? `${routineDone(x)}/${refs.routine.length}` : '—', refs.routine.length ? `${Math.round(routineDone(x) / refs.routine.length * 100)}% done` : 'no plan'],
+   ];
+ 
+diff --git a/supabase/migrations/004_water_logs.sql b/supabase/migrations/004_water_logs.sql
+new file mode 100644
+index 0000000..955d72d
+--- /dev/null
++++ b/supabase/migrations/004_water_logs.sql
+@@ -0,0 +1,13 @@
++-- Jane: daily water tracking for the Diet page. Run ONCE in Supabase -> SQL Editor.
++create table if not exists public.water_logs (
++  id bigint generated always as identity primary key,
++  date date not null default (now() at time zone 'Asia/Kolkata')::date,
++  ml integer not null check (ml > 0 and ml <= 5000),
++  created_at timestamptz not null default now()
++);
++create index if not exists water_logs_date_idx on public.water_logs (date);
++alter table public.water_logs enable row level security;
++drop policy if exists jane_owner_all on public.water_logs;
++create policy jane_owner_all on public.water_logs for all to authenticated
++  using (public.jane_is_owner()) with check (public.jane_is_owner());
++grant select, insert, update, delete on public.water_logs to authenticated;

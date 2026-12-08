@@ -16,19 +16,22 @@ export async function loadRefs() {
 /** Everything logged in a month, grouped by IST day. */
 export async function loadMonth(key) {
   const from = monthStart(key), to = monthEnd(key);
-  const [ex, wo, di, rc] = await Promise.all([
+  const [ex, wo, di, rc, wa] = await Promise.all([
     supabase.from('expenses').select('id,amount,spent_at,description,payment_mode,category_id,account_id,to_account_id,entry_type')
       .gte('spent_at', from + 'T00:00:00+05:30').lt('spent_at', addDays(to, 1) + 'T00:00:00+05:30').order('spent_at'),
     supabase.from('workout_logs').select('id,date,sets_done,reps_done,weight_kg,notes,exercise_id,exercises(name)').gte('date', from).lte('date', to),
     supabase.from('diet_logs').select('*').gte('date', from).lte('date', to).order('created_at'),
     supabase.from('routine_checks').select('id,date,item,done').gte('date', from).lte('date', to),
+    // water: if 004_water_logs.sql has not been run yet, the app keeps working and water just shows 0
+    supabase.from('water_logs').select('id,date,ml').gte('date', from).lte('date', to).order('created_at').then((r) => (r.error ? { data: [] } : r)),
   ]);
   const days = {};
-  const day = (d) => (days[d] = days[d] || { expenses: [], gym: [], diet: [], routine: [] });
+  const day = (d) => (days[d] = days[d] || { expenses: [], gym: [], diet: [], routine: [], water: [] });
   for (const e of must(ex)) day(istDay(e.spent_at)).expenses.push(e);
   for (const w of must(wo)) day(w.date).gym.push(w);
   for (const m of must(di)) day(m.date).diet.push(m);
   for (const r of must(rc)) day(r.date).routine.push(r);
+  for (const w of wa.data || []) day(w.date).water.push(w);
   return days;
 }
 
@@ -72,6 +75,7 @@ export const spentOf = (d) => (d?.expenses || []).filter((e) => !e.entry_type ||
 export const mealsOf = (d) => new Set((d?.diet || []).map((m) => m.meal)).size;
 export const kcalOf = (d) => (d?.diet || []).reduce((s, m) => s + (Number(m.approx_calories) || 0), 0);
 export const proteinOf = (d) => (d?.diet || []).reduce((s, m) => s + (Number(m.protein_g) || 0), 0);
+export const waterOf = (d) => (d?.water || []).reduce((s, w) => s + (Number(w.ml) || 0), 0);
 export const routineDone = (d) => (d?.routine || []).filter((r) => r.done).length;
 
 /* ---------- saving ---------- */
@@ -126,6 +130,10 @@ export async function saveDiet(meal, items, date) {
     protein_g: it.protein_g ?? null, carbs_g: it.carbs_g ?? null, fat_g: it.fat_g ?? null,
   }));
   return must(await supabase.from('diet_logs').insert(rows).select());
+}
+
+export async function saveWater(date, ml) {
+  return must(await supabase.from('water_logs').insert({ date, ml: Math.round(ml) }).select());
 }
 
 async function exerciseId(name) {

@@ -3,7 +3,8 @@ import { supabase } from '../supabase.js';
 import Calendar from '../components/Calendar.jsx';
 import { Num } from '../lib/motion.js';
 import { monthLabel, monthStart, today, rs, addDays, shiftMonth, parse, istDay } from '../lib/dates.js';
-import { spentOf, mealsOf, kcalOf, routineDone } from '../lib/data.js';
+import { spentOf, mealsOf, kcalOf, routineDone, waterOf } from '../lib/data.js';
+import { TARGET } from '../lib/foods.js';
 
 /** Days in a row with a workout, counting back from today (or yesterday if today is not logged yet). */
 function streak(days, test) {
@@ -78,11 +79,10 @@ function smooth(p) {
 export default function Home({ month, days, refs, selected, onPick, budget, shift, dir }) {
   const t = today(), x = days[t];
   const monthSpent = Object.values(days).reduce((s, d) => s + spentOf(d), 0);
-  const gymStreak = streak(days, (d) => (d?.gym || []).length > 0);
   const stats = [
     ['Spent today', rs(spentOf(x)), `${rs(monthSpent)} this month`],
-    ['Gym', (x?.gym || []).length ? 'Done' : '—', (x?.gym || []).length ? `${x.gym.length} exercise${x.gym.length > 1 ? 's' : ''}${gymStreak > 1 ? ` · ${gymStreak}-day streak` : ''}` : gymStreak ? `${gymStreak}-day streak` : 'not yet today'],
-    ['Meals', `${mealsOf(x)}/4`, kcalOf(x) ? `${Math.round(kcalOf(x))} kcal` : 'nothing logged'],
+    ['Water', `${(waterOf(x) / 1000).toFixed(1)} L`, `of ${TARGET.water / 1000} L today`],
+    ['Meals', `${mealsOf(x)}/4`, kcalOf(x) ? `${Math.round(kcalOf(x))} of ${TARGET.kcal} kcal` : 'nothing logged'],
     ['Routine', refs.routine.length ? `${routineDone(x)}/${refs.routine.length}` : '—', refs.routine.length ? `${Math.round(routineDone(x) / refs.routine.length * 100)}% done` : 'no plan'],
   ];
 
