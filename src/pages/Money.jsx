@@ -24,6 +24,7 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
   const [busy, setBusy] = useState(false);
   const [planDraft, setPlanDraft] = useState({});
   const [balDraft, setBalDraft] = useState({});
+  const [showAllRecent, setShowAllRecent] = useState(false);
 
   const reqRef = useRef(0);
   const refresh = useCallback(async () => {
@@ -73,6 +74,11 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
   const expenses = data?.expenses || [];
   const plan = data?.plan || [];
   const balances = data?.balances || [];
+
+  // newest first, with names looked up for the Recent expenses list
+  const recent = [...expenses].sort((a, b) => (a.spent_at < b.spent_at ? 1 : a.spent_at > b.spent_at ? -1 : 0));
+  const catName = Object.fromEntries(refs.cats.map((c) => [c.id, c.name]));
+  const acctName = Object.fromEntries(refs.accts.map((a) => [a.id, a.name]));
 
   const planByCat = {};
   for (const p of plan) planByCat[p.category_id] = p;
@@ -245,53 +251,32 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
 
       <section className="blk card">
         <div className="blk-h">
-          <span>Plan vs reality</span>
-          {!plan.length && <button className="pill sm" onClick={onCopyLast} disabled={busy}>Copy last cycle’s plan</button>}
+          <span>Recent expenses</span>
+          <span className="muted tiny">{expenses.length ? `${expenses.length} this cycle` : ''}</span>
         </div>
-        {planRows.length ? planRows.map((r, i) => {
-          const pct = r.planned > 0 ? Math.min(100, (r.actual / r.planned) * 100) : (r.actual > 0 ? 100 : 0);
-          const over = r.kind === 'spend' && r.planned > 0 && r.actual > r.planned;
-          return (
-            <div key={r.id} style={{ padding: '7px 0', borderBottom: i < planRows.length - 1 ? '1px solid var(--line-2)' : 0 }}>
-              <div className="row gap6" style={{ justifyContent: 'space-between' }}>
-                <div className="row gap6" style={{ minWidth: 0 }}>
-                  <span style={{ fontWeight: 500 }}>{r.name}</span>
-                  <button
-                    type="button"
-                    className={`pill sm ${r.kind === 'save' ? 'on' : ''}`}
-                    onClick={() => commitPlan(r.id, planDraft[r.id] ?? r.planned, r.kind === 'save' ? 'spend' : 'save')}
-                    title="Toggle spend / save"
-                  >{r.kind}</button>
-                </div>
-                <div className="row gap6">
-                  <span className={over ? 'over' : ''} style={{ fontSize: 13 }}>{rs(r.actual)}</span>
-                  <span className="muted tiny">/</span>
-                  <input
-                    className="num"
-                    inputMode="numeric"
-                    placeholder="0"
-                    aria-label={`${r.name} planned`}
-                    value={planDraft[r.id] ?? ''}
-                    onChange={(e) => setPlanDraft((d) => ({ ...d, [r.id]: e.target.value }))}
-                    onBlur={() => commitPlan(r.id, planDraft[r.id], r.kind)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                  />
-                </div>
-              </div>
-              {(r.planned > 0 || r.actual > 0) && (
-                <div className="track" style={{ marginTop: 6 }}>
-                  <i style={{ width: `${pct}%`, '--i': i, background: over ? '#c0392b' : r.kind === 'save' ? 'var(--gr-t)' : 'var(--or)' }} />
-                </div>
-              )}
-            </div>
-          );
-        }) : <p className="empty">No categories found.</p>}
-        {(plannedSpend > 0 || plannedSave > 0) && (
-          <div className="row small muted" style={{ marginTop: 10, justifyContent: 'space-between' }}>
-            <span>Spend: <b>{rs(totalSpent)}</b> / {rs(plannedSpend)}</span>
-            <span>Save: <b>{rs(totalSaved)}</b> / {rs(plannedSave)}</span>
-          </div>
-        )}
+        {recent.length ? (
+          <>
+            {(showAllRecent ? recent : recent.slice(0, 8)).map((e) => {
+              const type = e.entry_type || 'expense';
+              const cat = catName[e.category_id];
+              const from = acctName[e.account_id], to = acctName[e.to_account_id];
+              const where = type === 'transfer' ? `${from || '?'} → ${to || '?'}` : (from || e.payment_mode || '');
+              const when = `${dayLabel(istDay(e.spent_at))} · ${new Date(e.spent_at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`;
+              return (
+                <button key={e.id} className="it rowbtn" onClick={() => onPick(istDay(e.spent_at))}>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontWeight: 500 }}>{e.description || cat || 'Entry'}</span>
+                    <span className="muted tiny">{[cat, when, where].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span style={type === 'income' ? { color: 'var(--gr-t)', fontWeight: 600 } : type === 'transfer' ? { opacity: 0.65 } : { fontWeight: 600 }}>
+                    {type === 'income' ? '+' : ''}{rs(e.amount)}
+                  </span>
+                </button>
+              );
+            })}
+            {recent.length > 8 && <button className="pill sm" style={{ marginTop: 10 }} onClick={() => setShowAllRecent((v) => !v)}>{showAllRecent ? 'Show less' : `Show all ${recent.length}`}</button>}
+          </>
+        ) : <p className="empty">Nothing logged in this cycle yet. Tap the mic to add an expense.</p>}
       </section>
 
       {fixed.length > 0 && (
@@ -391,6 +376,57 @@ export default function Money({ days, refs, budget, setBudget, onPick }) {
             </button>
           );
         }) : <p className="empty">No entries in this cycle.</p>}
+      </section>
+
+      <section className="blk card">
+        <div className="blk-h">
+          <span>Plan vs reality</span>
+          {!plan.length && <button className="pill sm" onClick={onCopyLast} disabled={busy}>Copy last cycle’s plan</button>}
+        </div>
+        {planRows.length ? planRows.map((r, i) => {
+          const pct = r.planned > 0 ? Math.min(100, (r.actual / r.planned) * 100) : (r.actual > 0 ? 100 : 0);
+          const over = r.kind === 'spend' && r.planned > 0 && r.actual > r.planned;
+          return (
+            <div key={r.id} style={{ padding: '7px 0', borderBottom: i < planRows.length - 1 ? '1px solid var(--line-2)' : 0 }}>
+              <div className="row gap6" style={{ justifyContent: 'space-between' }}>
+                <div className="row gap6" style={{ minWidth: 0 }}>
+                  <span style={{ fontWeight: 500 }}>{r.name}</span>
+                  <button
+                    type="button"
+                    className={`pill sm ${r.kind === 'save' ? 'on' : ''}`}
+                    onClick={() => commitPlan(r.id, planDraft[r.id] ?? r.planned, r.kind === 'save' ? 'spend' : 'save')}
+                    title="Toggle spend / save"
+                  >{r.kind}</button>
+                </div>
+                <div className="row gap6">
+                  <span className={over ? 'over' : ''} style={{ fontSize: 13 }}>{rs(r.actual)}</span>
+                  <span className="muted tiny">/</span>
+                  <input
+                    className="num"
+                    inputMode="numeric"
+                    placeholder="0"
+                    aria-label={`${r.name} planned`}
+                    value={planDraft[r.id] ?? ''}
+                    onChange={(e) => setPlanDraft((d) => ({ ...d, [r.id]: e.target.value }))}
+                    onBlur={() => commitPlan(r.id, planDraft[r.id], r.kind)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                  />
+                </div>
+              </div>
+              {(r.planned > 0 || r.actual > 0) && (
+                <div className="track" style={{ marginTop: 6 }}>
+                  <i style={{ width: `${pct}%`, '--i': i, background: over ? '#c0392b' : r.kind === 'save' ? 'var(--gr-t)' : 'var(--or)' }} />
+                </div>
+              )}
+            </div>
+          );
+        }) : <p className="empty">No categories found.</p>}
+        {(plannedSpend > 0 || plannedSave > 0) && (
+          <div className="row small muted" style={{ marginTop: 10, justifyContent: 'space-between' }}>
+            <span>Spend: <b>{rs(totalSpent)}</b> / {rs(plannedSpend)}</span>
+            <span>Save: <b>{rs(totalSaved)}</b> / {rs(plannedSave)}</span>
+          </div>
+        )}
       </section>
     </>
   );
