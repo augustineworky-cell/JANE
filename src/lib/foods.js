@@ -120,10 +120,10 @@ export const sumItems = (items) => items.reduce((s, it) => ({
    The text is also the prompt you can paste in the box on the Diet page.
 ------------------------------------------------------------------ */
 export const PLAN = [
-  { meal: 'breakfast', prompt: '2 banana, milk 250ml, oats 40g, peanut butter 20g' },
-  { meal: 'lunch', prompt: '3 eggs, paneer 50g, rice 200g, veg 100g' },
-  { meal: 'snack', prompt: '2 banana, milk 250ml, peanut butter 20g' },
-  { meal: 'dinner', prompt: 'chicken soya mix 150g, rice 200g, veg 100g' },
+  { meal: 'breakfast', prompt: '2 banana, milk 250ml, oats 50g, peanut butter 8g' },
+  { meal: 'lunch', prompt: '4 eggs, rice 180g, veg 70g' },
+  { meal: 'snack', prompt: '2 banana, milk 250ml, oats 50g, peanut butter 8g' },
+  { meal: 'dinner', prompt: 'chicken 85g, dry soya 25g, rice 200g, veg 70g' },
 ].map((m) => { const g = parseMeals(m.prompt, m.meal).groups[0]; return { ...m, items: g.items, ...sumItems(g.items) }; });
 
 export const planPrompt = (p) => `${p.meal}: ${p.prompt}`;
