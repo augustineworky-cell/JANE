@@ -6,6 +6,7 @@ import { dayLabel, weekday, rs } from '../lib/dates.js';
 import { useSheet, haptic } from '../lib/motion.js';
 
 const KINDS = [['diet', 'Diet'], ['gym', 'Gym'], ['expense', 'Expense']];
+const FLD = { border: '1px solid #d8c9bd', background: '#fffaf6', borderRadius: 10, padding: '8px 10px', flex: 'none', minWidth: 0, boxSizing: 'border-box', font: 'inherit' };
 const guessMeal = () => { const h = new Date().getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 19 ? 'snack' : 'dinner'; };
 
 /** Speak, type or snap → Gemini (via the jane-ai Edge Function) → confirm card → Save. */
@@ -41,9 +42,12 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
   function sendText(e) { e.preventDefault(); if (text.trim()) { run({ text: text.trim() }, text.trim()); setText(''); } }
 
   async function save() {
-    setBusy(true);
+    if (kind === 'expense' && !card.items.some((it) => Number(it.amount) > 0)) { setErr('Type the amount first, e.g. 30'); haptic(30); return; }
+    const foods = kind === 'diet' ? card.items.filter((it) => String(it.name || '').trim()).map((it) => ({ ...it, kcal: it.kcal === '' || it.kcal == null ? null : Number(it.kcal), protein_g: it.protein_g === '' || it.protein_g == null ? null : Number(it.protein_g) })) : [];
+    if (kind === 'diet' && !foods.length) { setErr('Type what you ate first, e.g. 2 roti'); haptic(30); return; }
+    setErr(''); setBusy(true);
     try {
-      if (kind === 'diet') await saveDiet(card.meal || guessMeal(), card.items, date);
+      if (kind === 'diet') await saveDiet(card.meal || guessMeal(), foods, date);
       if (kind === 'gym') await saveGym(card.items, date);
       if (kind === 'expense') await saveExpenses(card.items, refs, date);
       haptic([12, 60, 18]); notify('Saved'); sh.close(onSaved);
@@ -74,6 +78,8 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
   const indusId = refs.accts.find((a) => /indus/i.test(a.name))?.id;
   const pnbId = refs.accts.find((a) => /punjab|pnb/i.test(a.name))?.id;
   const blankRow = () => ({ description: '', category: (refs.cats.find((c) => /food/i.test(c.name)) || refs.cats[0])?.name, amount: '', entry_type: 'expense', payment_mode: 'UPI', account_id: bankId ?? null });
+  const blankFood = () => ({ name: '', qty: '', kcal: '', protein_g: '' });
+  const startManual = () => { setErr(''); setAsk(''); setSaid(''); setCard(kind === 'diet' ? { meal: guessMeal(), items: [blankFood()] } : { items: [blankRow()] }); };
   const bcaRow = () => ({ description: 'BCA saving', category: refs.cats.find((c) => /^bca/i.test(c.name))?.name || 'BCA', amount: 3750, entry_type: 'transfer', payment_mode: 'UPI', account_id: indusId, to_account_id: pnbId });
 
   const tot = card ? card.items.reduce((s, it) => ({
@@ -92,6 +98,8 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
         {!card && <div className="row gap6 tabs">{KINDS.map(([k, l]) => <button key={k} className={`pill ${kind === k ? 'on' : ''}`} onClick={() => { setKind(k); setErr(''); }}>{l}</button>)}</div>}
 
         {!card && <div key={kind} className="swap">
+          {kind === 'diet' && <><div className="muted small">Quick add</div>
+            <div className="row gap6 wrap"><button className="pill on" onClick={startManual}>✍ Type it in</button></div></>}
           {kind === 'diet' && mealPicks.length > 0 && <><div className="muted small">Quick picks · your meal plan</div>
             <div className="row gap6 wrap">{mealPicks.map((q) => <button key={q.label} className="pill" onClick={() => { setSaid(q.label); setCard(q.card); }}>{q.label}</button>)}</div></>}
           {kind === 'gym' && <><div className="muted small">Today's plan ({weekday(date)})</div>
@@ -100,7 +108,7 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
 
           {kind === 'expense' && <><div className="muted small">Quick add</div>
             <div className="row gap6 wrap">
-              <button className="pill on" onClick={() => { setSaid(''); setCard({ items: [blankRow()] }); }}>✍ Type it in</button>
+              <button className="pill on" onClick={startManual}>✍ Type it in</button>
               {indusId && pnbId && <button className="pill" onClick={() => { setSaid('BCA saving'); setCard({ items: [bcaRow()] }); }}>BCA saving ₹3,750 · Indus → PNB</button>}
             </div></>}
 
@@ -122,7 +130,7 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
         {said && <div key={said} className="me">{said}</div>}
         {busy && <div className="thinking"><span /><span /><span /> thinking…</div>}
         {ask && !busy && <div key={ask} className="jane-says"><span className="jane-av">J</span><span>{ask}</span></div>}
-        {err && <p className="err">{err}{/⚙/.test(err) && <> <button className="pill sm on" onClick={() => sh.close(onSettings)}>Open Settings</button></>}</p>}
+        {err && <p className="err">{err}{/⚙/.test(err) && <> <button className="pill sm on" onClick={() => sh.close(onSettings)}>Open Settings</button></>}{!card && (kind === 'expense' || kind === 'diet') && <> <button className="pill sm on" onClick={startManual}>✍ Type it in</button></>}</p>}
 
         {card && !busy && <div className="card confirm">
           {kind === 'diet' && <div className="row gap6" style={{ marginBottom: 6 }}>
@@ -132,11 +140,12 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
             kind === 'expense' ? (
               <div key={i} className="it edit" style={{ '--i': i, flexDirection: 'column', alignItems: 'stretch' }}>
                 <div className="row gap6">
-                  <input value={it.description || ''} onChange={(e) => edit(i, 'description', e.target.value)} />
+                  <span className="muted">₹</span>
+                  <input style={{ ...FLD, width: 100, textAlign: 'right', fontWeight: 600 }} inputMode="decimal" placeholder="Amount" aria-label="Amount in rupees" autoFocus={!it.amount} value={it.amount ?? ''} onChange={(e) => edit(i, 'amount', e.target.value.replace(/[^\d.]/g, ''))} />
                   <select value={it.category || ''} onChange={(e) => edit(i, 'category', e.target.value)}>{refs.cats.map((c) => <option key={c.id}>{c.name}</option>)}</select>
-                  <input className="num" inputMode="decimal" value={it.amount ?? ''} onChange={(e) => edit(i, 'amount', e.target.value)} />
                   <button className="x sm" onClick={() => drop(i)} aria-label="Remove">✕</button>
                 </div>
+                <input style={{ ...FLD, width: '100%' }} placeholder="Note: what was it? e.g. banana" aria-label="Note" value={it.description || ''} onChange={(e) => edit(i, 'description', e.target.value)} />
                 <div className="row gap6 wrap">
                   <select value={it.entry_type || 'expense'} onChange={(e) => setType(i, e.target.value)}>
                     <option value="expense">Expense</option>
@@ -164,8 +173,9 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
               </div>
             ) : (
               <div key={i} className="it edit" style={{ '--i': i }}>
-                {kind === 'diet' && <><input value={[it.name, it.qty].filter(Boolean).join(' · ')} onChange={(e) => edit(i, 'name', e.target.value) || edit(i, 'qty', '')} />
-                  <input className="num" inputMode="numeric" value={it.kcal ?? ''} onChange={(e) => edit(i, 'kcal', e.target.value)} /><span className="muted">kcal</span></>}
+                {kind === 'diet' && <><input style={{ ...FLD, flex: 1 }} placeholder="Food, e.g. 2 roti" aria-label="Food" value={[it.name, it.qty].filter(Boolean).join(' · ')} onChange={(e) => edit(i, 'name', e.target.value) || edit(i, 'qty', '')} />
+                  <input style={{ ...FLD, width: 62, textAlign: 'right' }} inputMode="numeric" placeholder="kcal" aria-label="Calories" value={it.kcal ?? ''} onChange={(e) => edit(i, 'kcal', e.target.value.replace(/[^\d.]/g, ''))} />
+                  <input style={{ ...FLD, width: 56, textAlign: 'right' }} inputMode="decimal" placeholder="P g" aria-label="Protein grams" value={it.protein_g ?? ''} onChange={(e) => edit(i, 'protein_g', e.target.value.replace(/[^\d.]/g, ''))} /></>}
                 {kind === 'gym' && <><input value={it.exercise || ''} onChange={(e) => edit(i, 'exercise', e.target.value)} />
                   <input className="num" value={it.sets ?? ''} onChange={(e) => edit(i, 'sets', e.target.value)} /><span className="muted">×</span>
                   <input className="num" value={it.reps ?? ''} onChange={(e) => edit(i, 'reps', e.target.value)} />
@@ -179,10 +189,10 @@ export default function LogSheet({ kind: k0, date, refs, onClose, onSaved, notif
             <div className="ye"><b>{Math.round(tot.c)}g</b>carbs</div><div className="co"><b>{Math.round(tot.f)}g</b>fat</div>
           </div>}
           {kind === 'expense' && <div className="row" style={{ marginTop: 8 }}><span className="muted">Total</span><b style={{ marginLeft: 'auto' }}>{rs(tot.amt)}</b></div>}
-          {kind === 'diet' && <p className="muted tiny">Estimate · tap any line to fix it</p>}
+          {kind === 'diet' && <p className="muted tiny">kcal and protein are optional · tap any line to fix it</p>}
           <div className="row gap6" style={{ marginTop: 10 }}>
             <button className="pill on big" onClick={save} disabled={!card.items.length}>Save ✓</button>
-            {kind === 'expense' && <button className="pill big" onClick={() => setCard((c) => ({ ...c, items: [...c.items, blankRow()] }))}>+ Add another</button>}
+            {(kind === 'expense' || kind === 'diet') && <button className="pill big" onClick={() => setCard((c) => ({ ...c, items: [...c.items, kind === 'diet' ? blankFood() : blankRow()] }))}>+ Add another</button>}
             <button className="pill big" onClick={() => { setCard(null); setSaid(''); }}>Start over</button>
           </div>
         </div>}
