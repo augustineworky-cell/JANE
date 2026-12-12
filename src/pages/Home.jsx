@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabase.js';
 import Calendar from '../components/Calendar.jsx';
+import DailyProfit from '../components/DailyProfit.jsx';
 import { Num } from '../lib/motion.js';
 import { monthLabel, monthStart, today, rs, addDays, shiftMonth, parse, istDay } from '../lib/dates.js';
 import { spentOf, mealsOf, kcalOf, routineDone, waterOf } from '../lib/data.js';
@@ -226,6 +227,8 @@ export default function Home({ month, days, refs, selected, onPick, budget, shif
             })}
           </div>
         ) : <p className="cats-empty">{mode === 'exp' ? 'No expenses logged' : 'No income logged'} in {monthLabel(month)}.</p>}
+
+        <DailyProfit refreshKey={days} />
 
         <div className="sec-h"><h2>Today</h2></div>
         <div className="stats">
