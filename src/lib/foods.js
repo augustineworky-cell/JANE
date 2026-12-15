@@ -13,12 +13,12 @@ const FOODS = [
   { id: 'milk', label: 'Full cream milk', keys: ['full cream milk', 'milk', 'doodh', 'dudh'], k: 86, p: 3.2, c: 4.8, f: 6, liquid: true, cup: 240, katori: 150 },
   { id: 'pb', label: 'Peanut butter', keys: ['peanut butter', 'penut butter', 'penaut butter', 'peanutbutter', 'pb'], k: 588, p: 25, c: 20, f: 50, tbsp: 16, tsp: 5 },
   { id: 'oats', label: 'Oats (raw)', keys: ['oats', 'oat', 'rolled oats'], k: 389, p: 16.9, c: 66.3, f: 6.9, cup: 80, katori: 40 },
-  { id: 'paneer', label: 'Paneer', keys: ['paneer', 'panner', 'panir'], k: 265, p: 18.3, c: 1.2, f: 20.8, piece: 25 },
+  { id: 'paneer', label: 'Paneer', keys: ['paneer', 'panner', 'panir'], k: 309, p: 18.5, c: 2.5, f: 25, piece: 25 }, // Mother Dairy pack label, per 100 g
   { id: 'egg', label: 'Egg', keys: ['egg', 'eggs', 'anda', 'ande', 'boiled egg'], k: 143, p: 12.6, c: 0.7, f: 9.5, piece: 50 },
   { id: 'rice', label: 'White rice (cooked)', keys: ['white rice', 'cooked rice', 'rice', 'chawal'], k: 130, p: 2.7, c: 28.2, f: 0.3, katori: 150, cup: 160 },
   { id: 'veg', label: 'Capsicum + beans sabzi', keys: ['capsicum and green beans', 'capsicum green beans', 'capscumi', 'capsicum', 'green beans', 'beans', 'veg mix', 'veggies', 'veg', 'sabzi', 'sabji', 'vegetables'], k: 55, p: 1.7, c: 5.5, f: 3, katori: 100 },
   { id: 'chickensoya', label: 'Chicken + soya mix (cooked)', keys: ['chicken and soya mix', 'chicken soya mix', 'chicken soya', 'chicken and soya', 'soya chicken'], k: 140, p: 24, c: 5.5, f: 2.5, katori: 120 },
-  { id: 'chicken', label: 'Chicken (cooked)', keys: ['chicken breast', 'chicken'], k: 165, p: 31, c: 0, f: 3.6, katori: 120 },
+  { id: 'chicken', label: 'Chicken (cooked)', keys: ['chicken keema', 'chicken kheema', 'keema', 'kheema', 'chicken breast', 'chicken'], k: 165, p: 31, c: 0, f: 3.6, katori: 120 },
   { id: 'soya', label: 'Soya chunks (soaked)', keys: ['soya chunks', 'soy chunks', 'soya', 'soy', 'nutrela'], k: 115, p: 17, c: 11, f: 0.2, katori: 100 },
   { id: 'soyadry', label: 'Soya chunks (dry)', keys: ['dry soya', 'dry soya chunks', 'raw soya'], k: 345, p: 52, c: 33, f: 0.5, katori: 40 },
   { id: 'whey', label: 'Whey protein', keys: ['whey protein', 'whey', 'protein powder', 'protein shake'], k: 400, p: 80, c: 10, f: 5, scoop: 30 },
@@ -127,3 +127,13 @@ export const PLAN = [
 ].map((m) => { const g = parseMeals(m.prompt, m.meal).groups[0]; return { ...m, items: g.items, ...sumItems(g.items) }; });
 
 export const planPrompt = (p) => `${p.meal}: ${p.prompt}`;
+
+/* Food photos (public/foods). Matches by the food's name, so any meal that has paneer, egg, veg or chicken shows its photo. */
+export const foodImg = (name = '') => {
+  const n = String(name).toLowerCase();
+  if (n.includes('paneer')) return '/foods/paneer.jpg';
+  if (/\begg/.test(n)) return '/foods/egg.jpg';
+  if (/capsicum|beans|sabzi/.test(n)) return '/foods/veg.jpg';
+  if (/chicken|keema|kheema/.test(n)) return '/foods/chicken-keema.jpg';
+  return null;
+};

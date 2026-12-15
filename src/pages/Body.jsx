@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import MealPrompt from '../components/MealPrompt.jsx';
+import { FoodThumbs } from '../components/FoodThumb.jsx';
 import { Num, haptic } from '../lib/motion.js';
 import { today, dayLabel, monthLabel } from '../lib/dates.js';
 import { kcalOf, proteinOf, waterOf, saveDiet, saveWater, deleteRow } from '../lib/data.js';
@@ -76,6 +77,7 @@ export default function Body({ month, setMonth, days, onPick, onChanged, notify 
             {done ? <button className="dt-tick" onClick={() => onPick(t)} aria-label={`${MEAL_NAME[p.meal]} logged, tap to review`}>✓ {fmt(kcalIn(rows))} kcal · {Math.round(sum({ diet: rows }, 'protein_g'))}g P</button>
               : <span className="dt-plan-n"><b>{fmt(p.kcal)}</b> kcal · {Math.round(p.p)}g P</span>}
           </div>
+          <FoodThumbs names={done ? rows.map((r) => r.food_item) : p.items.map((i) => i.name)} />
           <p className="dt-foods">{done ? rows.map((r) => r.food_item).join(' · ') : p.items.map((i) => `${i.name} ${i.qty}`).join(' · ')}</p>
           {!done && <div className="row gap6"><button className="pill on" onClick={() => ate(p)} disabled={busy}>I ate this</button><button className="pill" onClick={() => change(p)}>Change it</button></div>}
         </section>

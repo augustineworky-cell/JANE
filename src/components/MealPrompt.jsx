@@ -3,6 +3,7 @@ import { parseMeals, sumItems, MEALS, MEAL_NAME } from '../lib/foods.js';
 import { saveDiet, saveWater } from '../lib/data.js';
 import { askAI } from '../lib/ai.js';
 import { haptic } from '../lib/motion.js';
+import FoodThumb from './FoodThumb.jsx';
 
 const guessMeal = () => { const h = new Date().getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 19 ? 'snack' : 'dinner'; };
 
@@ -60,6 +61,7 @@ export default function MealPrompt({ date, text, setText, notify, onSaved }) {
               <div className="row gap6 wrap">{MEALS.map((m) => <button key={m} className={`pill sm ${g.meal === m ? 'on' : ''}`} onClick={() => setMeal(gi, m)}>{MEAL_NAME[m]}</button>)}</div>
               {g.items.map((it, ii) => (
                 <div key={ii} className={`dt-it ${it.unknown ? 'bad' : ''}`}>
+                  <FoodThumb name={it.name} size={34} />
                   <div className="dt-it-main"><b>{it.name}</b><span className="muted tiny">{it.unknown ? (it.why || 'Not in the food list. Add the amount in grams, or set up the AI key in Settings.') : `${it.qty}${it.ai ? ' · AI estimate' : ''}`}</span></div>
                   {!it.unknown && <div className="dt-it-n"><b>{it.kcal}</b><span className="muted tiny">{Math.round(it.protein_g)}g P</span></div>}
                   <button className="x sm" onClick={() => drop(gi, ii)} aria-label={`Remove ${it.name}`}>✕</button>
